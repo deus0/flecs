@@ -236,12 +236,16 @@ void flecs_non_fragmenting_childof_move(
             continue;
         }
 
-        ecs_assert(flecs_entities_is_alive(world, p),
-            ECS_INTERNAL_ERROR, NULL);
+        /* ZOXEL PATCH nf parent: a cascade can delete the parent before this
+         * child, its child record still exists, skip what uses the parent */
+        const bool parent_alive = flecs_entities_is_alive(world, p);
 
         ecs_component_record_t *cr = flecs_components_get(
             world, ecs_childof(p));
-        ecs_assert(cr != NULL, ECS_INTERNAL_ERROR, NULL);
+        if (!cr) {
+            ecs_assert(!parent_alive, ECS_INTERNAL_ERROR, NULL);
+            continue;
+        }
 
         flecs_non_fragmenting_childof_count(world, cr, src, -1);
 
@@ -251,6 +255,11 @@ void flecs_non_fragmenting_childof_move(
         }
 
         flecs_ordered_entities_remove(world, cr, e);
+
+        /* ZOXEL PATCH nf parent: not for a deleted parent */
+        if (!parent_alive) {
+            continue;
+        }
 
         flecs_tree_spawner_assert_not_instantiated(world, p);
 
