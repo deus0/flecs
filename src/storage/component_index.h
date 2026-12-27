@@ -84,6 +84,8 @@ struct ecs_component_record_t {
 
     /* All non-fragmenting ids */
     ecs_id_record_elem_t non_fragmenting;
+    ecs_id_record_elem_t non_fragmenting_root; /* ZOXEL PATCH nf root list */
+    bool non_fragmenting_is_root;
 
     /* Refcount */
     int32_t refcount;

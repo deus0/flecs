@@ -189,6 +189,18 @@ void flecs_component_record_init_dont_fragment(
     cr->non_fragmenting.next = world->cr_non_fragmenting_head;
     world->cr_non_fragmenting_head = cr;
 
+    /* ZOXEL PATCH nf root list: a pair whose (R, *) keeps its targets is reached through it */
+    bool is_child_pair = ECS_IS_PAIR(cr->id) && !ecs_id_is_wildcard(cr->id) &&
+        cr->pair && cr->pair->parent && cr->pair->parent->sparse;
+    if (!is_child_pair) {
+        cr->non_fragmenting_is_root = true;
+        if (world->cr_non_fragmenting_root_head) {
+            world->cr_non_fragmenting_root_head->non_fragmenting_root.prev = cr;
+        }
+        cr->non_fragmenting_root.next = world->cr_non_fragmenting_root_head;
+        world->cr_non_fragmenting_root_head = cr;
+    }
+
     if (cr->id < FLECS_HI_COMPONENT_ID) {
         world->non_trivial_lookup[cr->id] |= EcsNonTrivialIdNonFragmenting;
         world->non_trivial_set[cr->id] = true;
@@ -203,6 +215,20 @@ static void flecs_component_record_fini_dont_fragment(
 {
     if (world->cr_non_fragmenting_head == cr) {
         world->cr_non_fragmenting_head = cr->non_fragmenting.next;
+    }
+
+    /* ZOXEL PATCH nf root list */
+    if (cr->non_fragmenting_is_root) {
+        if (world->cr_non_fragmenting_root_head == cr) {
+            world->cr_non_fragmenting_root_head = cr->non_fragmenting_root.next;
+        }
+        if (cr->non_fragmenting_root.prev) {
+            cr->non_fragmenting_root.prev->non_fragmenting_root.next = cr->non_fragmenting_root.next;
+        }
+        if (cr->non_fragmenting_root.next) {
+            cr->non_fragmenting_root.next->non_fragmenting_root.prev = cr->non_fragmenting_root.prev;
+        }
+        cr->non_fragmenting_is_root = false;
     }
 
     if (cr->non_fragmenting.prev) {

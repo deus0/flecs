@@ -220,6 +220,26 @@ static bool flecs_dont_fragment_on_remove(
     return false;
 }
 
+/* ZOXEL PATCH nf root list: removes one non fragmenting id from an entity */
+static void flecs_entity_remove_non_fragmenting_one(
+    ecs_world_t *world,
+    ecs_component_record_t *cr,
+    ecs_record_t *r)
+{
+    ecs_type_t type = { .count = 1, .array = &cr->id };
+    flecs_emit(world, world, &(ecs_event_desc_t) {
+        .event = EcsOnRemove,
+        .ids = &type,
+        .table = r->table,
+        .other_table = r->table,
+        .offset = ECS_RECORD_TO_ROW(r->row),
+        .count = 1,
+        .observable = world
+    });
+    flecs_component_sparse_remove(
+        world, cr, r->table, ECS_RECORD_TO_ROW(r->row));
+}
+
 void flecs_entity_remove_non_fragmenting(
     ecs_world_t *world,
     ecs_entity_t e,
@@ -233,29 +253,54 @@ void flecs_entity_remove_non_fragmenting(
         return;
     }
 
-    ecs_component_record_t *cur = world->cr_non_fragmenting_head;
+    /* ZOXEL PATCH nf root list: the roots, and the entity's own targets of each relationship */
+    ecs_component_record_t *cur = world->cr_non_fragmenting_root_head;
     while (cur) {
+        ecs_component_record_t *next = cur->non_fragmenting_root.next;
         ecs_assert(cur->flags & EcsIdSparse, ECS_INTERNAL_ERROR, NULL);
-        if (cur->sparse && !(ecs_id_is_wildcard(cur->id))) {
-            if (flecs_sparse_has(cur->sparse, e)) {
-                ecs_type_t type = { .count = 1, .array = &cur->id };
-
-                flecs_emit(world, world, &(ecs_event_desc_t) {
-                    .event = EcsOnRemove,
-                    .ids = &type,
-                    .table = r->table,
-                    .other_table = r->table,
-                    .offset = ECS_RECORD_TO_ROW(r->row),
-                    .count = 1,
-                    .observable = world
-                });
-
-                flecs_component_sparse_remove(
-                    world, cur, r->table, ECS_RECORD_TO_ROW(r->row));
+        if (cur->sparse && flecs_sparse_has(cur->sparse, e)) {
+            if (!ecs_id_is_wildcard(cur->id)) {
+                flecs_entity_remove_non_fragmenting_one(world, cur, r);
+            } else if (ECS_IS_PAIR(cur->id) &&
+                ECS_PAIR_FIRST(cur->id) != EcsWildcard)
+            {
+                /* copied, removing a pair removes its target from this */
+                ecs_entity_t stack_targets[32];
+                ecs_entity_t *targets = stack_targets;
+                int32_t count = 0;
+                if (cur->flags & EcsIdExclusive) {
+                    ecs_entity_t *tgt = flecs_sparse_get_t(
+                        cur->sparse, ecs_entity_t, e);
+                    if (tgt && *tgt) {
+                        targets[count ++] = *tgt;
+                    }
+                } else {
+                    ecs_type_t *type = flecs_sparse_get_t(
+                        cur->sparse, ecs_type_t, e);
+                    if (type && type->count) {
+                        count = type->count;
+                        if (count > 32) {
+                            targets = ecs_os_malloc_n(ecs_entity_t, count);
+                        }
+                        ecs_os_memcpy_n(targets, type->array, ecs_entity_t, count);
+                    }
+                }
+                ecs_entity_t first = ECS_PAIR_FIRST(cur->id);
+                for (int32_t i = 0; i < count; i ++) {
+                    ecs_component_record_t *pair_cr = flecs_components_get(
+                        world, ecs_pair(first, targets[i]));
+                    if (pair_cr && pair_cr->sparse &&
+                        flecs_sparse_has(pair_cr->sparse, e))
+                    {
+                        flecs_entity_remove_non_fragmenting_one(world, pair_cr, r);
+                    }
+                }
+                if (targets != stack_targets) {
+                    ecs_os_free(targets);
+                }
             }
         }
-
-        cur = cur->non_fragmenting.next;
+        cur = next;
     }
 
     r->row &= ~EcsEntityHasDontFragment;
