@@ -5,6 +5,21 @@
 
 #include "private_api.h"
 
+/* ZOXEL PATCH reused target: a pair has no room for its target's generation. A
+ * target deleted earlier in a flush can have its id reused in that same flush,
+ * by an instance's own child, then a pair added after would be to that one */
+static uint32_t flecs_cmd_target_generation(
+    const ecs_world_t *world,
+    ecs_id_t id)
+{
+    if (!ECS_IS_PAIR(id) || ECS_IS_VALUE_PAIR(id)) {
+        return 0;
+    }
+
+    return (uint32_t)ECS_GENERATION(
+        flecs_entities_get_alive(world, ECS_PAIR_SECOND(id)));
+}
+
 static ecs_cmd_t* flecs_cmd_new(
     ecs_stage_t *stage,
     ecs_cmd_kind_t kind,
@@ -15,6 +30,7 @@ static ecs_cmd_t* flecs_cmd_new(
         ecs_cmd_t);
     cmd->kind = kind;
     cmd->prev_for_entity = -1;
+    cmd->target_generation = flecs_cmd_target_generation(stage->world, id);
     cmd->id = id;
     cmd->entity = entity;
     cmd->is._1.value = NULL;
@@ -644,6 +660,7 @@ static void flecs_discard_cmd(
 
 static bool flecs_remove_invalid(
     ecs_world_t *world,
+    const ecs_cmd_t *cmd,
     ecs_id_t id,
     ecs_id_t *id_out)
 {
@@ -658,7 +675,9 @@ static bool flecs_remove_invalid(
 
     ecs_entity_t rel = ECS_PAIR_FIRST(id);
     bool rel_valid = flecs_entities_is_valid(world, rel);
-    if (rel_valid && flecs_entities_is_valid(world, ECS_PAIR_SECOND(id))) {
+    if (rel_valid && flecs_entities_is_valid(world, ECS_PAIR_SECOND(id)) &&
+        cmd->target_generation == flecs_cmd_target_generation(world, id))
+    {
         return true;
     }
 
@@ -828,7 +847,7 @@ static ecs_table_t* flecs_cmd_run_add(
             return NULL;
         }
 
-        if (!flecs_remove_invalid(world, id, &id) || !id) {
+        if (!flecs_remove_invalid(world, cmd, id, &id) || !id) {
             return NULL;
         }
 
@@ -1110,7 +1129,7 @@ static void flecs_cmd_exec(
         kind == EcsCmdEmplace)
     {
         bool keep_alive = flecs_cmd_parent_is_alive(world, cmd) &&
-            flecs_remove_invalid(world, id, &id);
+            flecs_remove_invalid(world, cmd, id, &id);
         if (!keep_alive || !id) {
             world->info.cmd.discard_count ++;
             flecs_discard_cmd(cmd);

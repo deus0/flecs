@@ -48,6 +48,7 @@ typedef struct ecs_cmd_path_t {
 typedef struct ecs_cmd_t {
     ecs_cmd_kind_t kind;             /* Command kind */
     int32_t prev_for_entity;
+    uint32_t target_generation;      /* ZOXEL PATCH reused target: of a pair's target as it was queued */
     ecs_id_t id;                     /* (Component) id */
     ecs_entity_t entity;             /* Entity id */
 
