@@ -265,6 +265,12 @@ static void flecs_query_cache_on_rematch_event(
 
     ecs_world_t *world = it->world;
 
+    /* ZOXEL PATCH fini rematch: root cleanup destroys the sources these queries
+     * would read. Upstream skips this with EcsWorldFiniRoots; v4.2.0 uses Quit. */
+    if (world->flags & (EcsWorldQuit|EcsWorldFini)) {
+        return;
+    }
+
     if (it->table->flags & EcsTableHasParent) {
         const ecs_term_t *term = &o->query->terms[it->term_index];
         if (term->trav == EcsChildOf) {
