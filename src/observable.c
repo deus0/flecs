@@ -391,6 +391,18 @@ static FLECS_NOINLINE void flecs_emit_propagate_id(
                 world, it, cr, trav, iders, ider_count, &range,
                     notify || !(range.table->flags & EcsTableHasParent));
         }
+
+        /* ZOXEL PATCH empty child tables: the children above don't show a table
+         * they left, one with (ChildOf, parent). A cached query keeps its match
+         * of it, and has to hear that what it found above it is gone */
+        ecs_table_cache_iter_t idt;
+        flecs_table_cache_iter(&cur->cache, &idt, EcsTableEmpty);
+        const ecs_table_cache_elem_t *elem;
+        while ((elem = flecs_table_cache_next(&idt))) {
+            flecs_emit_propagate_id_for_range(
+                world, it, cr, trav, iders, ider_count,
+                    &(ecs_table_range_t){ .table = elem->table }, true);
+        }
     } else {
         ecs_table_cache_iter_t idt;
         flecs_table_cache_iter(&cur->cache, &idt, EcsTableEmpty|EcsTableNotEmpty);
