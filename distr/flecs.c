@@ -7172,6 +7172,18 @@ static void flecs_cmd_exec(
         world->info.cmd.other_count ++;
         return;
     case EcsCmdPath: {
+        /* ZOXEL PATCH dead path: an entity deleted before its name is merged
+         * (itself, or its parent's parent, earlier in this flush) stays deleted,
+         * make_alive brought it back with only its name. Its id is in the index
+         * past the alive count, a never alive id isn't */
+        if (!flecs_entities_is_alive(world, e) &&
+            flecs_entities_exists(world, e))
+        {
+            ecs_os_free(cmd->is._1.value);
+            cmd->is._1.value = NULL;
+            world->info.cmd.discard_count ++;
+            break;
+        }
         const char *name = cmd->is._1.value;
         ecs_make_alive(world, e);
         if (cmd->id && !ecs_is_alive(world, cmd->id)) {
