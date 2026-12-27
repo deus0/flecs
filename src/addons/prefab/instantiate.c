@@ -62,6 +62,14 @@ ecs_entity_t flecs_instantiate_alloc_child_id(
         return flecs_new_id(world);
     }
 
+    /* ZOXEL PATCH instance child ids: an id that was a deleted entity's is
+     * made alive below with the instance's generation, not a newer one, so
+     * the deleted entity's old handle can be alive again as this child. Only
+     * take the offset id when it was never used, else a recycled one. */
+    if (flecs_entities_exists(world, instance_child)) {
+        return flecs_new_id(world);
+    }
+
     instance_child = root_instance + prefab_offset;
     flecs_entities_make_alive(world, instance_child);
     flecs_entities_ensure(world, instance_child);
