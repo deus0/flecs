@@ -2161,6 +2161,7 @@ typedef struct ecs_sparse_t {
                                  *   sparse indices. The 'count' member keeps
                                  *   track of which indices are alive. */
     ecs_vec_t pages;            /**< Chunks with sparse arrays and data. */
+    int32_t first_page;         /**< Page index of the first element in pages. */
     ecs_size_t size;            /**< Element size in bytes. */
     int32_t count;              /**< Number of alive entries. */
     uint64_t max_id;            /**< Local max index (if no global is set). */
@@ -33783,8 +33784,8 @@ FLECS_ALWAYS_INLINE inline void* field_at_sparse(
     ecs_assert(size == static_cast<size_t>(sparse->size),
         ECS_INVALID_PARAMETER, NULL);
 
-    int32_t page_index = FLECS_SPARSE_PAGE(entity);
-    if (checked && page_index >= sparse->pages.count) {
+    int32_t page_index = FLECS_SPARSE_PAGE(entity) - sparse->first_page;
+    if (checked && (page_index < 0 || page_index >= sparse->pages.count)) {
         return nullptr;
     }
 

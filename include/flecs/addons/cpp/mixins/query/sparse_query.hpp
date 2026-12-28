@@ -14,8 +14,8 @@ FLECS_ALWAYS_INLINE inline void* field_at_sparse(
     ecs_assert(size == static_cast<size_t>(sparse->size),
         ECS_INVALID_PARAMETER, NULL);
 
-    int32_t page_index = FLECS_SPARSE_PAGE(entity);
-    if (checked && page_index >= sparse->pages.count) {
+    int32_t page_index = FLECS_SPARSE_PAGE(entity) - sparse->first_page;
+    if (checked && (page_index < 0 || page_index >= sparse->pages.count)) {
         return nullptr;
     }
 

@@ -1937,6 +1937,7 @@ typedef struct ecs_sparse_t {
                                  *   sparse indices. The 'count' member keeps
                                  *   track of which indices are alive. */
     ecs_vec_t pages;            /**< Chunks with sparse arrays and data. */
+    int32_t first_page;         /**< Page index of the first element in pages. */
     ecs_size_t size;            /**< Element size in bytes. */
     int32_t count;              /**< Number of alive entries. */
     uint64_t max_id;            /**< Local max index (if no global is set). */

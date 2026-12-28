@@ -17,7 +17,24 @@ static ecs_sparse_page_t* flecs_sparse_page_new(
     int32_t count = ecs_vec_count(&sparse->pages);
     ecs_sparse_page_t *pages;
 
-    if (count <= page_index) {
+    /* ZOXEL PATCH sparse pages: the pages array starts at the first used page,
+     * not at the page of id 0. Most sparse sets hold the sources of one pair, a
+     * few entities with high ids. */
+    if (!count) {
+        sparse->first_page = page_index;
+    }
+
+    page_index -= sparse->first_page;
+    if (page_index < 0) {
+        int32_t added = -page_index;
+        ecs_vec_set_count_t(
+            a, &sparse->pages, ecs_sparse_page_t, count + added);
+        pages = ecs_vec_first_t(&sparse->pages, ecs_sparse_page_t);
+        ecs_os_memmove_n(&pages[added], pages, ecs_sparse_page_t, count);
+        ecs_os_memset_n(pages, 0, ecs_sparse_page_t, added);
+        sparse->first_page -= added;
+        page_index = 0;
+    } else if (count <= page_index) {
         ecs_vec_set_count_t(a, &sparse->pages, ecs_sparse_page_t, page_index + 1);
         pages = ecs_vec_first_t(&sparse->pages, ecs_sparse_page_t);
         ecs_os_memset_n(&pages[count], 0, ecs_sparse_page_t, (1 + page_index - count));
@@ -82,7 +99,8 @@ static ecs_sparse_page_t* flecs_sparse_get_page(
     int32_t page_index)
 {
     ecs_assert(page_index >= 0, ECS_INVALID_PARAMETER, NULL);
-    if (page_index >= ecs_vec_count(&sparse->pages)) {
+    page_index -= sparse->first_page;
+    if (page_index < 0 || page_index >= ecs_vec_count(&sparse->pages)) {
         return NULL;
     }
 
@@ -199,6 +217,7 @@ void flecs_sparse_init(
     ecs_assert(result != NULL, ECS_OUT_OF_MEMORY, NULL);
     result->size = size;
     result->max_id = UINT64_MAX;
+    result->first_page = 0;
     result->allocator = allocator;
     result->page_allocator = page_allocator;
 
@@ -284,6 +303,15 @@ void* flecs_sparse_ensure(
     (void)size;
 
     uint64_t index = (uint32_t)id;
+
+    /* ZOXEL PATCH sparse pages: an empty set starts again at the page of its
+     * next id, so its pages array doesn't span ids it no longer has. */
+    if (sparse->count == 1 && ecs_vec_count(&sparse->pages) &&
+        !flecs_sparse_get_page(sparse, FLECS_SPARSE_PAGE(index)))
+    {
+        flecs_sparse_shrink(sparse);
+    }
+
     ecs_sparse_page_t *page = flecs_sparse_get_or_create_page(
         sparse, FLECS_SPARSE_PAGE(index));
     int32_t offset = FLECS_SPARSE_OFFSET(index);
@@ -437,8 +465,10 @@ void* flecs_sparse_get_w_check(
     ecs_assert(sparse != NULL, ECS_INVALID_PARAMETER, NULL);
     ecs_assert(size == sparse->size, ECS_INVALID_PARAMETER, NULL);
 
-    int32_t page_index = FLECS_SPARSE_PAGE(id);
-    if (checked && page_index >= ecs_vec_count(&sparse->pages)) {
+    int32_t page_index = FLECS_SPARSE_PAGE(id) - sparse->first_page;
+    if (checked && (page_index < 0 ||
+        page_index >= ecs_vec_count(&sparse->pages)))
+    {
         return NULL;
     }
 
@@ -473,8 +503,8 @@ bool flecs_sparse_has(
 {
     ecs_assert(sparse != NULL, ECS_INVALID_PARAMETER, NULL);
     
-    int32_t page_index = FLECS_SPARSE_PAGE(id);
-    if (page_index >= ecs_vec_count(&sparse->pages)) {
+    int32_t page_index = FLECS_SPARSE_PAGE(id) - sparse->first_page;
+    if (page_index < 0 || page_index >= ecs_vec_count(&sparse->pages)) {
         return false;
     }
 
@@ -508,7 +538,8 @@ const uint64_t* flecs_sparse_ids(
 void flecs_sparse_shrink(
     ecs_sparse_t *sparse)
 {
-    int32_t i, e, max_page_index = -1, count = ecs_vec_count(&sparse->dense);
+    int32_t i, e, min_page_index = 0, max_page_index = -1;
+    int32_t count = ecs_vec_count(&sparse->dense);
     uint64_t *dense_array = ecs_vec_first_t(&sparse->dense, uint64_t);
     ecs_sparse_page_t *pages = ecs_vec_first_t(&sparse->pages,
         ecs_sparse_page_t);
@@ -516,7 +547,8 @@ void flecs_sparse_shrink(
     /* Unpair not alive ids from the dense elements that are removed below */
     for (i = sparse->count; i < count; i ++) {
         uint64_t id = dense_array[i];
-        pages[FLECS_SPARSE_PAGE(id)].sparse[FLECS_SPARSE_OFFSET(id)] = 0;
+        pages[FLECS_SPARSE_PAGE(id) - sparse->first_page].sparse[
+            FLECS_SPARSE_OFFSET(id)] = 0;
     }
 
     count = ecs_vec_count(&sparse->pages);
@@ -532,13 +564,22 @@ void flecs_sparse_shrink(
         if (e == FLECS_SPARSE_PAGE_SIZE) {
             flecs_sparse_page_free(sparse, page);
         } else {
+            if (max_page_index == -1) {
+                min_page_index = i;
+            }
             max_page_index = i;
         }
     }
 
+    count = max_page_index + 1 - min_page_index;
+    if (min_page_index) {
+        ecs_os_memmove_n(
+            pages, &pages[min_page_index], ecs_sparse_page_t, count);
+        sparse->first_page += min_page_index;
+    }
+
     ecs_vec_set_count_t(
-        sparse->allocator, &sparse->pages, ecs_sparse_page_t, 
-        max_page_index + 1);
+        sparse->allocator, &sparse->pages, ecs_sparse_page_t, count);
     ecs_vec_reclaim_t(sparse->allocator, &sparse->pages, ecs_sparse_page_t);
 
     ecs_vec_set_count_t(
